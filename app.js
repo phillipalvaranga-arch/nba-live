@@ -9,6 +9,89 @@ const ctTime=s=>new Date(s).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeri
 const star=id=>`<button class="star ${isFav(id)?'on':''}" onclick="event.preventDefault();event.stopPropagation();togFav('${id}')" title="Favorite">★</button>`;
 function status(c){const t=c.status.type;if(t.state==='in')return `<span class="live">${esc(t.shortDetail)}</span>`;if(t.state==='pre')return ctDay(c.date)+' · '+ctTime(c.date);return esc(t.shortDetail)}
 function schedule(ms){clearTimeout(timer);timer=setTimeout(()=>{if(!document.hidden)route(true);else schedule(ms)},ms)}
+
+const lastScore={};
+const swishOn=()=>localStorage.nbaSwish!=='off';
+const teamColor=t=>'#'+(t.team.color||'ff6b1a');
+const SWISH_SVG=`<svg class="swish-svg" viewBox="0 0 64 84" width="52" height="68" aria-hidden="true"><rect x="16" y="4" width="32" height="18" rx="1.2" fill="none" stroke="#e6edf3" stroke-width="1.6" opacity=".8"/><rect x="24" y="10" width="16" height="12" fill="none" stroke="#e6edf3" stroke-width="1.1" opacity=".6"/><ellipse class="rim-back" cx="32" cy="28" rx="15" ry="4.2" fill="#1a0a00" stroke="#c2410c" stroke-width="2.6"/><g class="swish-net"><path d="M18.5 29 L21 50 L24.5 30 L26.5 52 L32 29.5 L37.5 52 L39.5 30 L43 50 L45.5 29" fill="none" stroke="#e6edf3" stroke-width="1.1" stroke-linecap="round"/><path d="M19 34 H45 M21 40 H43 M23 46 H41" fill="none" stroke="#e6edf3" stroke-width=".95" opacity=".9"/></g><path class="rim-front" d="M17 28.2 A15 4.2 0 0 0 47 28.2" fill="none" stroke="#ff8a3d" stroke-width="2.8" stroke-linecap="round"/></svg>`;
+function scoreDiffs(gid,competitors,live){
+  const curr={}, color={};
+  for(const t of competitors){const id=String(t.team.id);curr[id]=Number(t.score)||0;color[id]=teamColor(t)}
+  const prev=lastScore[gid];
+  lastScore[gid]=curr;
+  if(!prev||!live)return[];
+  const hits=[];
+  for(const id of Object.keys(curr)){const d=curr[id]-(id in prev?prev[id]:curr[id]);if(d>0)hits.push({gid,tid:id,pts:d,color:color[id]})}
+  return hits;
+}
+function playSwish(root,pts,color){
+  if(!root)return;
+  const col=color||'#ff6b1a';
+  root.style.setProperty('--tc',col);
+  const tid=root.dataset.tid;
+  const score=root.querySelector('.s')||(tid?app.querySelector('.sc-n[data-tid="'+tid+'"]'):null);
+  if(score){score.style.setProperty('--tc',col);score.classList.add('score-glow')}
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const plus=document.createElement('span');
+  plus.className='swish-plus'+(reduce?' reduce':'');
+  plus.textContent='+'+(pts||2);
+  plus.setAttribute('aria-hidden','true');
+  if(reduce){
+    const host=score||root;
+    host.appendChild(plus);
+    requestAnimationFrame(()=>plus.classList.add('play'));
+    setTimeout(()=>{plus.remove();score&&score.classList.remove('score-glow')},1600);
+    return;
+  }
+  const layer=document.createElement('span');
+  layer.className='swish-layer'+(root.classList.contains('row')?' compact':'');
+  layer.setAttribute('aria-hidden','true');
+  layer.innerHTML=SWISH_SVG+'<span class="swish-ball-el"></span>';
+  layer.appendChild(plus);
+  root.appendChild(layer);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>layer.classList.add('play')));
+  setTimeout(()=>{layer.remove();score&&score.classList.remove('score-glow')},2000);
+}
+function runSwishes(hits,mode){
+  if(!hits.length||!swishOn())return;
+  requestAnimationFrame(()=>{
+    for(const h of hits){
+      const root=mode==='game'
+        ?app.querySelector('.hero-team[data-tid="'+h.tid+'"]')
+        :app.querySelector('.row[data-gid="'+h.gid+'"][data-tid="'+h.tid+'"]');
+      playSwish(root,h.pts,h.color);
+    }
+  });
+}
+function setSwish(on){localStorage.nbaSwish=on?'on':'off'}
+function testSwish(){
+  const box=$('#swish-demo');if(!box)return;
+  box.querySelectorAll('.swish-layer,.swish-plus').forEach(el=>el.remove());
+  box.querySelectorAll('.score-glow').forEach(el=>el.classList.remove('score-glow'));
+  box.querySelectorAll('.row[data-tid="demo-a"], .hero-team[data-tid="demo-a"]').forEach(el=>playSwish(el,3,'#002B5E'));
+  box.querySelectorAll('.row[data-tid="demo-b"], .hero-team[data-tid="demo-b"]').forEach(el=>playSwish(el,2,'#552583'));
+}
+function settings(){
+  const on=swishOn();
+  const logo='icons/icon-192.png';
+  app.innerHTML=`<h2>Settings</h2>
+    <div class="card set-card"><label class="tog"><input type="checkbox" ${on?'checked':''} onchange="setSwish(this.checked)"> <span>Score animations</span></label>
+    <p class="muted">When a live game’s score goes up, a basketball swishes through the hoop on that team’s side, the net ripples, and the points pop up. Turn this off if you would rather not see it. If your device asks to reduce motion, you will get a simple highlight instead.</p>
+    <button type="button" id="test-swish" onclick="testSwish()">Test animation</button></div>
+    <div id="swish-demo">
+      <p class="muted">Preview</p>
+      <div class="card" id="demo-card"><div class="st"><span class="live">LIVE Q4 2:14</span><span>Demo</span></div>
+        <div class="row" data-tid="demo-a" style="--tc:#002B5E"><img src="${logo}" alt="" width="30" height="30"><span class="n">Away</span><span class="s">108</span></div>
+        <div class="row" data-tid="demo-b" style="--tc:#552583"><img src="${logo}" alt="" width="30" height="30"><span class="n">Home</span><span class="s">110</span></div>
+      </div>
+      <div class="card demo-board"><div class="hero">
+        <div class="hero-team" data-tid="demo-a" data-side="away" style="--tc:#002B5E"><img src="${logo}" alt=""><div><b>Away</b></div></div>
+        <div class="hero-mid"><div class="sc"><span class="sc-n" data-tid="demo-a" style="--tc:#002B5E">108</span><span class="sc-dash"> – </span><span class="sc-n" data-tid="demo-b" style="--tc:#552583">110</span></div><div><span class="live">Q4 2:14</span></div></div>
+        <div class="hero-team" data-tid="demo-b" data-side="home" style="--tc:#552583"><img src="${logo}" alt=""><div><b>Home</b></div></div>
+      </div></div>
+    </div>`;
+}
+
 async function games(q){
   const date=q.get('d')||ctDate();app.innerHTML||='';
   const d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);
@@ -22,15 +105,17 @@ async function games(q){
    <div id="fn"></div><div class="grid">${ev.map(e=>{const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.homeAway==='away'?-1:1),fin=c.status.type.completed,fav=cs.some(x=>f.includes(x.team.id));
     const ld=(c.leaders||[]).find(l=>l.name==='points');
     return `<a class="card ${fav?'fav':''}" href="#/game/${e.id}${c.status.type.state==='pre'?'?t=players':''}"><div class="st"><span>${status(c)}</span><span>${esc(c.broadcasts?.[0]?.names?.join(', ')||'')}</span></div>
-    ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}"><img src="${t.team.logo}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName)} <small class="muted">${esc(t.records?.[0]?.summary||'')}</small></span><span class="s">${c.status.type.state==='pre'?'':t.score}</span></div>`).join('')}
+    ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}" data-gid="${e.id}" data-tid="${t.team.id}" style="--tc:${teamColor(t)}"><img src="${t.team.logo}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName)} <small class="muted">${esc(t.records?.[0]?.summary||'')}</small></span><span class="s">${c.status.type.state==='pre'?'':t.score}</span></div>`).join('')}
     ${c.status.type.state!=='pre'?cs.map(t=>{const l=(t.leaders||[]).find(x=>x.name==='points')?.leaders?.[0];return l?`<div class="leader">${esc(t.team.abbreviation)}: ${esc(l.athlete.shortName)} ${l.displayValue} PTS</div>`:''}).join(''):''}</a>`}).join('')||'<p class="muted">No games on this date.</p>'}</div>`;
   favNext().then(h=>{const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{});
+  const hits=ev.flatMap(e=>scoreDiffs(e.id,e.competitions[0].competitors,e.status.type.state==='in'));
+  runSwishes(hits,'list');
   if(live||ev.some(e=>e.status.type.state==='pre'&&new Date(e.date)-Date.now()<9e5))schedule(15000);
 }
 async function game(id,q){
   const d=await j(`${API}/summary?event=${id}`),h=d.header.competitions[0],cs=[...h.competitors].sort(a=>a.homeAway==='away'?-1:1),tab=q.get('t')||(h.status.type.state==='pre'?'players':'box');
   const st=h.status.type;
-  let html=`<div class="bar"><button onclick="history.back()">← Back</button></div><div class="sbpin"><div class="card"><div class="hero">${cs.map((t,i)=>`<div><img src="${t.team.logos?.[0]?.href||t.team.logo}" alt=""><div>${star(t.team.id)}<b>${esc(t.team.displayName)}</b></div><div class="muted">${esc(t.record?.[0]?.displayValue||'')}</div></div>${i===0?`<div><div class="sc">${cs[0].score??'-'} – ${cs[1].score??'-'}</div><div>${st.state==='in'?`<span class="live">${esc(st.shortDetail)}</span>`:st.state==='pre'?ctTime(h.date):esc(st.detail)}</div><div class="muted">${ctDay(h.date)}</div></div>`:''}`).join('')}</div></div></div>`;
+  let html=`<div class="bar"><button onclick="history.back()">← Back</button></div><div class="sbpin"><div class="card"><div class="hero">${cs.map((t,i)=>`<div class="hero-team" data-gid="${id}" data-tid="${t.team.id}" data-side="${t.homeAway}" style="--tc:${teamColor(t)}"><img src="${t.team.logos?.[0]?.href||t.team.logo}" alt=""><div>${star(t.team.id)}<b>${esc(t.team.displayName)}</b></div><div class="muted">${esc(t.record?.[0]?.displayValue||'')}</div></div>${i===0?`<div class="hero-mid"><div class="sc">${cs.map(x=>`<span class="sc-n" data-tid="${x.team.id}" style="--tc:${teamColor(x)}">${st.state==='pre'?'-':(x.score??'-')}</span>`).join('<span class="sc-dash"> – </span>')}</div><div>${st.state==='in'?`<span class="live">${esc(st.shortDetail)}</span>`:st.state==='pre'?ctTime(h.date):esc(st.detail)}</div><div class="muted">${ctDay(h.date)}</div></div>`:''}`).join('')}</div></div></div>`;
   const per=Math.max(4,...cs.map(t=>(t.linescores||[]).length));
   if(cs[0].linescores){html+=`<h2>Score by Quarter</h2><div class="tw"><table><tr><th>Team</th>${[...Array(per)].map((_,i)=>`<th>${i<4?'Q'+(i+1):'OT'+(i>4?i-3:'')}</th>`).join('')}<th>T</th></tr>${cs.map(t=>`<tr><td>${esc(t.team.abbreviation)}</td>${[...Array(per)].map((_,i)=>`<td>${t.linescores?.[i]?.displayValue??''}</td>`).join('')}<td><b>${t.score}</b></td></tr>`).join('')}</table></div>`}
   html+=`<div class="tabs">${[['players','Players'],['box','Box Score'],['plays','Play-by-Play'],['team','Team Stats']].map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="location.hash='#/game/${id}?t=${k}'">${v}</button>`).join('')}</div>`;
@@ -41,7 +126,7 @@ async function game(id,q){
   if(tab==='plays'){const pl=(d.plays||[]).slice().reverse();html+=pl.length?`<div class="card plays" style="padding:0">${pl.map(p=>`<div class="${p.scoringPlay?'sp':''}"><b>${esc(p.period?.displayValue?.replace(' Quarter','')||'')} ${esc(p.clock?.displayValue)}</b> · ${p.awayScore}-${p.homeScore} · ${esc(p.text)}</div>`).join('')}</div>`:'<p class="muted">No play-by-play yet.</p>'}
   if(tab==='team'){const T=d.boxscore.teams||[];if(T.length){const names=T[0].statistics.map(s=>s.label);html+=`<div class="tw"><table><tr><th>Stat</th>${T.map(t=>`<th>${esc(t.team.abbreviation)}</th>`).join('')}</tr>${names.map((n,i)=>`<tr><td>${esc(n)}</td>${T.map(t=>`<td>${esc(t.statistics[i]?.displayValue)}</td>`).join('')}</tr>`).join('')}</table></div>`}}
   if(tab==='players')html+='<div id="plb"><p class="muted">Loading players…</p></div>';
-  app.innerHTML=html;if(tab==='players')playersBlock(d,$('#plb')).catch(()=>{$('#plb').innerHTML='<p class="muted">Player info not available right now.</p>'});if(st.state==='in')schedule(15000);
+  app.innerHTML=html;if(tab==='players')playersBlock(d,$('#plb')).catch(()=>{$('#plb').innerHTML='<p class="muted">Player info not available right now.</p>'});runSwishes(scoreDiffs(id,cs,st.state==='in'),'game');if(st.state==='in')schedule(15000);
 }
 async function standings(){
   const d=await j(STD),f=favs();const g=(e,n)=>e.stats.find(s=>s.name===n||s.type===n)?.displayValue??'';
@@ -148,9 +233,9 @@ async function favNext(){const f=favs();if(!f.length)return'';const ts=await Pro
 
 async function route(refresh){
   clearTimeout(timer);rt++;const [p,qs]=location.hash.slice(1).split('?'),q=new URLSearchParams(qs||''),seg=(p||'/').split('/').filter(Boolean);
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===(seg[0]==='standings'?'standings':seg[0]?.startsWith('team')||seg[0]==='player'?'teams':'games')));
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===(seg[0]==='standings'?'standings':seg[0]==='settings'?'settings':seg[0]?.startsWith('team')||seg[0]==='player'?'teams':'games')));
   if(!refresh){app.innerHTML='<p class="muted">Loading…</p>';scrollTo(0,0)}
-  try{if(!seg.length)await games(q);else if(seg[0]==='game')await game(seg[1],q);else if(seg[0]==='standings')await standings();else if(seg[0]==='teams')await teams();else if(seg[0]==='team')await team(seg[1]);else if(seg[0]==='player')await player(seg[1],q)}
+  try{if(!seg.length)await games(q);else if(seg[0]==='game')await game(seg[1],q);else if(seg[0]==='standings')await standings();else if(seg[0]==='teams')await teams();else if(seg[0]==='team')await team(seg[1]);else if(seg[0]==='player')await player(seg[1],q);else if(seg[0]==='settings')settings()}
   catch(e){if(!refresh)app.innerHTML=`<p class="muted">Couldn't load data (${esc(e.message)}). Check your connection.</p><button onclick="route()">Retry</button>`;schedule(20000)}
 }
 addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});

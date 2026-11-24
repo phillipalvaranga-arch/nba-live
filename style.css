@@ -9,7 +9,7 @@ button,input,select{background:var(--card);color:var(--fg);border:1px solid var(
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;text-decoration:none;color:inherit;display:block}
 a.card:hover{border-color:var(--acc)}.card.fav{border-color:#ff6b1a88}
-.row{display:flex;align-items:center;gap:10px;padding:4px 0}.row img{width:30px;height:30px}.row .n{flex:1;font-weight:600}.row .s{font-size:22px;font-weight:800;min-width:40px;text-align:right}
+.row{display:flex;align-items:center;gap:10px;padding:4px 0;position:relative}.row img{width:30px;height:30px}.row .n{flex:1;font-weight:600}.row .s{font-size:22px;font-weight:800;min-width:40px;text-align:right}
 .lose{opacity:.55}.st{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;margin-bottom:4px}
 .live{color:var(--live);font-weight:700}.live::before{content:"● ";animation:p 1s infinite}@keyframes p{50%{opacity:.2}}
 .star{cursor:pointer;color:var(--mut);font-size:18px;background:none;border:0;padding:0 4px}.star.on{color:#ffc83d}
@@ -20,7 +20,7 @@ th:first-child,td:first-child{text-align:left;position:sticky;left:0;z-index:1;b
 tr.top td{color:var(--acc);font-weight:700}.hero{display:flex;justify-content:space-around;align-items:center;text-align:center;gap:10px}
 .hero img{width:64px;height:64px}.hero .sc{font-size:42px;font-weight:900}
 /* Game scoreboard stays under the site header; player lists slide beneath this solid plate. */
-.sbpin{position:-webkit-sticky;position:sticky;top:var(--header-h);z-index:4;background:var(--bg);margin:0 -14px;padding:0 14px 10px;border-bottom:1px solid var(--line)}
+.sbpin{position:-webkit-sticky;position:sticky;top:var(--header-h);z-index:4;background:var(--bg);margin:0 -14px;padding:0 14px 10px;border-bottom:1px solid var(--line);overflow:visible}
 .sbpin::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px;background:var(--bg);pointer-events:none}.tabs{display:flex;gap:6px;margin:12px 0}.tabs button.on{background:var(--acc);border-color:var(--acc);color:#000}
 .plays div{padding:6px 10px;border-bottom:1px solid var(--line);font-size:13px}.plays .sp{border-left:3px solid var(--acc)}
 .leader{font-size:12px;color:var(--mut);margin-top:6px}
@@ -46,3 +46,51 @@ table.rt tr{cursor:pointer}table.rt td a{color:inherit;text-decoration:none;font
 @media(max-width:600px){.pgrid{grid-template-columns:1fr}.hsl{width:84px;height:84px}.pnl{font-size:20px}.tiles{grid-template-columns:repeat(4,1fr)}.tiles b{font-size:18px}}
 
 .plist{margin:8px 0}.pl{padding:6px 0;border-bottom:1px solid #2a313c}.pl a{color:inherit;font-weight:600}.lb{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;margin-left:4px}.lb.ok{background:#1f6f3a;color:#fff}.lb.q{background:#8a6d00;color:#fff}.lb.out{background:#8b1e1e;color:#fff}.lb.proj{background:#2b4a7a;color:#fff}
+
+/* Score swish: hoop sits in an overlay so the sticky scoreboard layout does not shift. */
+.hero-team{position:relative;flex:1 1 0;min-width:0}
+.hero-mid{flex:0 1 auto;text-align:center}
+.sc-n,.s{position:relative;display:inline-block}
+.card,.hero{overflow:visible}
+.swish-layer{position:absolute;width:56px;height:74px;pointer-events:none;z-index:3;overflow:visible}
+.swish-layer .swish-svg{width:56px;height:74px;display:block;overflow:visible}
+.row .swish-layer, .swish-layer.compact{width:36px;height:36px;right:44px;top:50%;margin-top:-18px}
+.row .swish-layer .swish-svg, .swish-layer.compact .swish-svg{width:36px;height:36px}
+.hero-team .swish-layer{top:0;left:50%;margin-left:-28px}
+.hero-team[data-side="away"] .swish-layer{left:auto;right:-12px;margin-left:0}
+.hero-team[data-side="home"] .swish-layer{left:-12px;margin-left:0}
+.swish-plus{position:absolute;left:50%;top:-2px;font-weight:900;font-size:18px;color:#fff;text-shadow:0 0 8px var(--tc,#ff6b1a),0 1px 2px #000;opacity:0;white-space:nowrap;pointer-events:none;z-index:5}
+.swish-layer.play .swish-plus{animation:pts-pop 1.8s ease forwards}
+.s .swish-plus.reduce,.sc-n .swish-plus.reduce{left:50%;right:auto;top:-18px;font-size:16px}
+.swish-plus.reduce.play{animation:pts-fade 1.5s ease forwards}
+@keyframes pts-pop{0%{transform:translate(-50%,12px) scale(.4);opacity:0}30%{transform:translate(-50%,-12px) scale(1.18);opacity:1}70%{transform:translate(-50%,-18px) scale(1);opacity:1}100%{transform:translate(-50%,-26px) scale(.95);opacity:0}}
+@keyframes pts-fade{0%,100%{opacity:0}20%,80%{opacity:1}}
+.swish-ball-el{position:absolute;left:50%;top:33%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#ffd7a0 0 10%,#ff9a3a 30%,#e86a17 68%,#9a3412 100%);box-shadow:inset -2px -3px 3px rgba(80,20,0,.35),0 1px 4px rgba(0,0,0,.55);z-index:2;opacity:0;pointer-events:none}
+.swish-ball-el::before,.swish-ball-el::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none}
+.swish-ball-el::before{background:linear-gradient(#4a1c08,#4a1c08) 50% 50%/1.6px 100% no-repeat,linear-gradient(#4a1c08,#4a1c08) 50% 50%/100% 1.6px no-repeat}
+.swish-ball-el::after{box-shadow:inset 0 0 0 1.4px #4a1c08;clip-path:inset(0 18% 0 18%)}
+.swish-layer.compact .swish-ball-el{width:16px;height:16px;margin:-8px 0 0 -8px}
+.swish-layer.play .swish-ball-el{animation:ball-arc 1.8s cubic-bezier(.2,.72,.22,1) forwards}
+@keyframes ball-arc{0%{transform:translate(-18px,-26px) scale(1);opacity:1}42%{transform:translate(-3px,-8px) scale(1.08)}54%{transform:translate(0,1px) scale(.9)}72%{transform:translate(1px,14px) scale(.72);opacity:1}100%{transform:translate(2px,26px) scale(.68);opacity:0}}
+.swish-layer .swish-net{transform-box:fill-box;transform-origin:50% 0}
+.swish-layer.play .swish-net{animation:net-ripple 1.8s ease-out forwards}
+@keyframes net-ripple{0%,50%{transform:scaleY(1) skewX(0)}60%{transform:scaleY(1.25) skewX(10deg)}70%{transform:scaleY(.88) skewX(-8deg)}82%{transform:scaleY(1.1) skewX(4deg)}100%{transform:scaleY(1) skewX(0)}}
+.s.score-glow,.sc-n.score-glow{animation:score-glow 1.6s ease;z-index:1}
+@keyframes score-glow{0%,100%{text-shadow:none}20%{text-shadow:0 0 10px var(--tc,#ff6b1a),0 0 22px var(--tc,#ff6b1a);color:#fff}50%{text-shadow:0 0 16px var(--tc,#ff6b1a);color:#fff}}
+@media (prefers-reduced-motion:reduce){
+  .swish-layer{display:none}
+  .s.score-glow,.sc-n.score-glow{animation:score-flash 1.5s ease}
+  @keyframes score-flash{0%,100%{background:transparent}25%,55%{background:color-mix(in srgb,var(--tc,#ff6b1a) 35%,transparent);border-radius:4px;color:#fff}}
+}
+#swish-demo{margin-top:8px}#swish-demo .card{margin-top:10px}
+.set-card .tog{display:flex;align-items:center;gap:10px;font-weight:700;margin:4px 0 8px}
+.set-card .tog input{width:18px;height:18px;accent-color:var(--acc)}
+#test-swish{margin-top:6px}
+@media(max-width:600px){
+  .swish-layer{width:46px;height:62px}
+  .swish-layer .swish-svg{width:46px;height:62px}
+  .swish-ball-el{width:18px;height:18px;margin:-9px 0 0 -9px}
+  .row .swish-layer, .swish-layer.compact{width:32px;height:34px;right:40px;margin-top:-17px}
+  .row .swish-layer .swish-svg, .swish-layer.compact .swish-svg{width:32px;height:34px}
+  .swish-plus{font-size:16px}
+}
