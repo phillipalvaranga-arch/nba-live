@@ -1,7 +1,9 @@
 const API='https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',API2='https://site.api.espn.com/apis/site/v2/sports/basketball/nba',STD='https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const TZ='America/Chicago',$=s=>document.querySelector(s),app=$('#app');let timer=null,rt=0;
-const favs=()=>JSON.parse(localStorage.favs||'[]'),isFav=id=>favs().includes(String(id));
-function togFav(id){id=String(id);let f=favs();f=f.includes(id)?f.filter(x=>x!==id):[...f,id];localStorage.favs=JSON.stringify(f);route()}
+const VERSION='nbalive-v7';
+const favs=()=>{try{const x=JSON.parse(localStorage.favs||'[]');return Array.isArray(x)?x.map(String):[]}catch(e){return[]}};
+const isFav=id=>favs().includes(String(id));
+function togFav(id){id=String(id);let f=favs();f=f.includes(id)?f.filter(x=>x!==id):[...f,id];try{localStorage.favs=JSON.stringify(f)}catch(e){}route()}
 const j=async u=>{try{const r=await fetch(u);if(!r.ok)throw Error(r.status);return await r.json()}catch(e){if(!u.startsWith(API+'/'))throw e;const r=await fetch(u.replace(API,API2));if(!r.ok)throw Error(r.status);return r.json()}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ctDate=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(d);
@@ -96,18 +98,14 @@ async function games(q){
   const date=q.get('d')||ctDate();app.innerHTML||='';
   const d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);
   let ev=d.events||[];const f=favs();
-  ev.sort((a,b)=>{const fa=a.competitions[0].competitors.some(x=>f.includes(x.team.id)),fb=b.competitions[0].competitors.some(x=>f.includes(x.team.id));return fb-fa});
+  ev.sort((a,b)=>{const fa=a.competitions[0].competitors.some(x=>isFav(x.team.id)),fb=b.competitions[0].competitors.some(x=>isFav(x.team.id));return fb-fa});
   const live=ev.some(e=>e.status.type.state==='in');
   const shift=n=>{const x=new Date(date+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
   app.innerHTML=`<div class="bar"><button onclick="location.hash='#/?d=${shift(-1)}'">◀</button>
    <input type="date" value="${date}" onchange="location.hash='#/?d='+this.value"><button onclick="location.hash='#/?d=${shift(1)}'">▶</button>
    <button onclick="location.hash='#/'">Today</button><span class="day">${ymdDay(date)}</span><span class="muted">${live?'<span class="live">LIVE</span> auto-refresh 15s':''} ${ev.length} game(s)</span></div>
-   <div id="fn"></div><div class="grid">${ev.map(e=>{const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.homeAway==='away'?-1:1),fin=c.status.type.completed,fav=cs.some(x=>f.includes(x.team.id));
-    const ld=(c.leaders||[]).find(l=>l.name==='points');
-    return `<a class="card ${fav?'fav':''}" href="#/game/${e.id}${c.status.type.state==='pre'?'?t=players':''}"><div class="st"><span>${status(c)}</span><span>${esc(c.broadcasts?.[0]?.names?.join(', ')||'')}</span></div>
-    ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}" data-gid="${e.id}" data-tid="${t.team.id}" style="--tc:${teamColor(t)}"><img src="${t.team.logo}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName)} <small class="muted">${esc(t.records?.[0]?.summary||'')}</small></span><span class="s">${c.status.type.state==='pre'?'':t.score}</span></div>`).join('')}
-    ${c.status.type.state!=='pre'?cs.map(t=>{const l=(t.leaders||[]).find(x=>x.name==='points')?.leaders?.[0];return l?`<div class="leader">${esc(t.team.abbreviation)}: ${esc(l.athlete.shortName)} ${l.displayValue} PTS</div>`:''}).join(''):''}</a>`}).join('')||'<p class="muted">No games on this date.</p>'}</div>`;
-  favNext().then(h=>{const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{});
+   <div id="fn"></div><div class="grid">${ev.map(gameCard).join('')||'<p class="muted">No games on this date.</p>'}</div>`;
+  favBlock(ev,date,d).then(h=>{const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{const x=$('#fn');if(x&&!x.innerHTML)x.innerHTML='<h2>★ Favorites</h2><p class="muted">Could not load the Favorites section. Check your connection and try again.</p>'});
   const hits=ev.flatMap(e=>scoreDiffs(e.id,e.competitions[0].competitors,e.status.type.state==='in'));
   runSwishes(hits,'list');
   if(live||ev.some(e=>e.status.type.state==='pre'&&new Date(e.date)-Date.now()<9e5))schedule(15000);
@@ -131,11 +129,11 @@ async function game(id,q){
 async function standings(){
   const d=await j(STD),f=favs();const g=(e,n)=>e.stats.find(s=>s.name===n||s.type===n)?.displayValue??'';
   app.innerHTML=d.children.map(c=>{const en=[...c.standings.entries].sort((a,b)=>(+g(b,'winPercent')-+g(a,'winPercent'))||(+g(a,'gamesBehind')||0)-(+g(b,'gamesBehind')||0));
-   return `<h2>${esc(c.name)}</h2><div class="tw"><table><tr><th>#  Team</th><th>W</th><th>L</th><th>PCT</th><th>GB</th><th>Home</th><th>Road</th><th>L10</th><th>Strk</th><th>Diff</th></tr>${en.map((e,i)=>`<tr ${f.includes(e.team.id)?'class="top"':''}><td>${i+1}. <img src="${e.team.logos?.[0]?.href}" style="width:18px;vertical-align:middle"> <a style="color:inherit" href="#/team/${e.team.id}">${esc(e.team.shortDisplayName)}</a></td><td>${g(e,'wins')}</td><td>${g(e,'losses')}</td><td>${g(e,'winPercent')}</td><td>${g(e,'gamesBehind')}</td><td>${g(e,'Home')}</td><td>${g(e,'Road')}</td><td>${g(e,'Last Ten Games')}</td><td>${g(e,'streak')}</td><td>${g(e,'differential')}</td></tr>`).join('')}</table></div>`}).join('');
+   return `<h2>${esc(c.name)}</h2><div class="tw"><table><tr><th>#  Team</th><th>W</th><th>L</th><th>PCT</th><th>GB</th><th>Home</th><th>Road</th><th>L10</th><th>Strk</th><th>Diff</th></tr>${en.map((e,i)=>`<tr ${isFav(e.team.id)?'class="top"':''}><td>${i+1}. <img src="${e.team.logos?.[0]?.href}" style="width:18px;vertical-align:middle"> <a style="color:inherit" href="#/team/${e.team.id}">${esc(e.team.shortDisplayName)}</a></td><td>${g(e,'wins')}</td><td>${g(e,'losses')}</td><td>${g(e,'winPercent')}</td><td>${g(e,'gamesBehind')}</td><td>${g(e,'Home')}</td><td>${g(e,'Road')}</td><td>${g(e,'Last Ten Games')}</td><td>${g(e,'streak')}</td><td>${g(e,'differential')}</td></tr>`).join('')}</table></div>`}).join('');
 }
 async function teams(){
-  const d=await j(STD),f=favs();let t=d.children.flatMap(c=>c.standings.entries.map(e=>({...e.team,rec:e.stats.find(s=>s.name==='overall')?.displayValue||'',conf:c.abbreviation||c.name})));t.sort((a,b)=>(f.includes(b.id)-f.includes(a.id))||a.displayName.localeCompare(b.displayName));
-  app.innerHTML=`<p class="muted">${t.length} teams · tap ★ to pin favorites</p><div class="grid">${t.map(x=>`<a class="card ${f.includes(x.id)?'fav':''}" href="#/team/${x.id}"><div class="row"><img src="${x.logos?.[0]?.href}" alt="">${star(x.id)}<span class="n">${esc(x.displayName)}</span><span class="muted">${esc(x.rec)}</span></div></a>`).join('')}</div>`;
+  const d=await j(STD),f=favs();let t=d.children.flatMap(c=>c.standings.entries.map(e=>({...e.team,rec:e.stats.find(s=>s.name==='overall')?.displayValue||'',conf:c.abbreviation||c.name})));t.sort((a,b)=>(isFav(b.id)-isFav(a.id))||a.displayName.localeCompare(b.displayName));
+  app.innerHTML=`<p class="muted">${t.length} teams · tap ★ to pin favorites</p><div class="grid">${t.map(x=>`<a class="card ${isFav(x.id)?'fav':''}" href="#/team/${x.id}"><div class="row"><img src="${x.logos?.[0]?.href}" alt="">${star(x.id)}<span class="n">${esc(x.displayName)}</span><span class="muted">${esc(x.rec)}</span></div></a>`).join('')}</div>`;
 }
 const V3='https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes',V3B='https://site.api.espn.com/apis/common/v3/sports/basketball/nba/athletes';
 const ctDay=s=>new Date(s).toLocaleDateString('en-US',{timeZone:TZ,weekday:'long',month:'short',day:'numeric'});
@@ -160,8 +158,9 @@ const expTxt=a=>a.experience?.years==null?D:a.experience.years===0?'Rookie':ord(
 const fromTxt=a=>{const c=a.college?.name,n=a.birthPlace?.country;return [c,n&&n!=='USA'?n:''].filter(Boolean).join(' · ')||D};
 const HS='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#2a313c"/><circle cx="20" cy="15" r="7" fill="#8b949e"/><path d="M6 38c2-9 8-13 14-13s12 4 14 13z" fill="#8b949e"/></svg>');
 async function team(id){
-  const tok=rt;const [t,r,s]=await Promise.all([j(`${API}/teams/${id}`),j(`${API}/teams/${id}/roster`),j(`${API}/teams/${id}/schedule`).catch(()=>({events:[]}))]);const tm=t.team;
-  rosters[id]=r;const cur=r.season?.year||0,curLbl=r.season?.displayName||'this season';const nx=tm.nextEvent?.[0];
+  const tok=rt;const [r,s]=await Promise.all([j(`${API}/teams/${id}/roster`),j(`${API}/teams/${id}/schedule`).catch(()=>({events:[]}))]);
+  const raw=s.team||r.team||{};const tm={...raw,logos:raw.logos||(raw.logo?[{href:raw.logo}]:[]),record:raw.record||{items:[{summary:raw.recordSummary||''}]}};
+  rosters[id]=r;const cur=r.season?.year||0,curLbl=r.season?.displayName||'this season';const nx=(s.events||[]).find(e=>{const st=e.competitions?.[0]?.status?.type?.state;return st==='in'||st==='pre'});
   const view=localStorage.rview||'cards',sort=localStorage.rsort||'jersey';
   app.innerHTML=`<div class="bar"><button onclick="history.back()">← Back</button></div><div class="card"><div class="row"><img src="${tm.logos?.[0]?.href}" style="width:64px;height:64px">${star(id)}<span class="n" style="font-size:22px">${esc(tm.displayName)}</span><span>${esc(tm.record?.items?.[0]?.summary||'')} <span class="muted">${esc(tm.standingSummary||'')}</span></span></div>${nx?`<div class="muted">Next: ${esc(nx.shortName)} · ${ctDay(nx.date)} · ${ctTime(nx.date)} · <a href="#/game/${nx.id}?t=players">👥 Who's playing</a></div>`:''}</div>
   <h2>Roster <small class="muted">${(r.athletes||[]).length} players</small></h2>
@@ -228,8 +227,41 @@ async function playersBlock(d,el){const h=d.header.competitions[0],st=h.status.t
   el.innerHTML=out}
 function pr(a,[lab,cls],i,extra){const why=i?[i.details?.type,i.details?.detail,i.details?.side&&i.details.side!=='Not Specified'?i.details.side:'' ].filter(Boolean).join(' · '):'';const ret=i?.details?.returnDate?` · est. return ${esc(i.details.returnDate)}`:'';
   return `<div class="pl"><a href="#/player/${a.id}">${esc(a.displayName||a.shortName)}</a> <small class="muted">${esc(a.position?.abbreviation||'')}</small> <span class="lb ${cls}">${esc(lab)}</span>${why?`<small class="muted"> — ${esc(why)}${ret}</small>`:''}${extra?`<small class="muted"> · ${esc(extra)}</small>`:''}</div>`}
-async function favNext(){const f=favs();if(!f.length)return'';const ts=await Promise.all(f.map(id=>j(`${API}/teams/${id}`).catch(()=>null)));
-  return `<h2>★ Favorites — next game</h2><div class="grid">${ts.filter(Boolean).map(t=>{const nx=t.team.nextEvent?.[0];return nx?`<a class="card fav" href="#/game/${nx.id}?t=players"><b>${esc(t.team.displayName)}</b><div>${esc(nx.shortName)}</div><div class="muted">${ctDay(nx.date)} · ${ctTime(nx.date)}</div><div class="lb proj">👥 See who's playing</div></a>`:''}).join('')}</div>`}
+function gameCard(e){const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.homeAway==='away'?-1:1),fin=c.status.type.completed,fav=cs.some(x=>isFav(x.team.id));
+  return `<a class="card ${fav?'fav':''}" href="#/game/${e.id}${c.status.type.state==='pre'?'?t=players':''}"><div class="st"><span>${status(c)}</span><span>${esc(c.broadcasts?.[0]?.names?.join(', ')||'')}</span></div>
+    ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}" data-gid="${e.id}" data-tid="${t.team.id}" style="--tc:${teamColor(t)}"><img src="${t.team.logo||t.team.logos?.[0]?.href||''}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName||t.team.displayName)} <small class="muted">${esc(t.records?.[0]?.summary||(typeof t.record==='string'?t.record:''))}</small></span><span class="s">${c.status.type.state==='pre'?'':(t.score?.displayValue??t.score??'')}</span></div>`).join('')}
+    ${c.status.type.state!=='pre'?cs.map(t=>{const l=(t.leaders||[]).find(x=>x.name==='points')?.leaders?.[0];return l?`<div class="leader">${esc(t.team.abbreviation)}: ${esc(l.athlete.shortName)} ${l.displayValue} PTS</div>`:''}).join(''):''}</a>`}
+
+const sbCache={};let teamDir=null;
+async function sbDate(ymd){const k=String(ymd).replace(/-/g,'');if(!sbCache[k])sbCache[k]=j(`${API}/scoreboard?dates=${k}`).then(d=>d.events||[]).catch(()=>[]);return sbCache[k]}
+function calDates(sb,after,n=16){const out=[],cal=sb?.leagues?.[0]?.calendar;
+  if(Array.isArray(cal)&&cal.length){for(const iso of cal){const d=String(iso).slice(0,10);if(d>after){out.push(d);if(out.length>=n)break}}return out}
+  const x=new Date(after+'T12:00:00');for(let i=0;i<n;i++){x.setDate(x.getDate()+1);out.push(`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`)}return out}
+async function teamNames(){if(teamDir)return teamDir;try{const d=await j(STD),m={};for(const c of d.children||[]){for(const e of c.standings?.entries||[])m[String(e.team.id)]=e.team}return teamDir=m}catch(e){return teamDir={}}}
+async function findNextGames(ids,afterYmd,sb){const need=ids.map(String),found={};if(!need.length)return found;
+  const dates=calDates(sb,afterYmd,16);
+  for(let i=0;i<dates.length&&need.length;i+=4){const evs=(await Promise.all(dates.slice(i,i+4).map(sbDate))).flat();
+    for(const e of evs){const st=e.status?.type?.state||e.competitions?.[0]?.status?.type?.state;if(st==='post')continue;
+      for(const t of e.competitions[0].competitors){const id=String(t.team.id),ix=need.indexOf(id);if(ix>=0&&!found[id]){found[id]=e;need.splice(ix,1)}}}}
+  return found}
+
+/* Favorites section: ESPN's /teams/{id} feed has no CORS header in browsers, so this uses the scoreboard (and standings for names) instead. */
+async function favBlock(dayEvents,date,sb){
+  const f=favs();
+  if(!f.length)return `<h2>★ Favorites</h2><p class="muted">No favorite teams yet. Tap the ★ next to a team on the Games or Teams page to pin them here. Their games and scores will show in this section.</p>`;
+  const onDay=(dayEvents||[]).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id)));
+  const playing=new Set();onDay.forEach(e=>e.competitions[0].competitors.forEach(x=>{if(isFav(x.team.id))playing.add(String(x.team.id))}));
+  const idle=f.filter(id=>!playing.has(String(id)));
+  let next={};try{next=await findNextGames(idle,date,sb)}catch(e){next={}}
+  const names=await teamNames().catch(()=>({}));
+  let html=`<h2>★ Favorites</h2><p class="muted">Pinned teams · tap ★ to add or remove</p>`;
+  if(onDay.length)html+=`<div class="grid">${onDay.map(gameCard).join('')}</div>`;
+  if(idle.length)html+=`<div class="grid" style="margin-top:12px">${idle.map(id=>{
+    if(next[id])return gameCard(next[id]);
+    const tm=names[String(id)]||{},name=esc(tm.displayName||tm.shortDisplayName||'Favorite team'),logo=tm.logos?.[0]?.href||'';
+    return `<div class="card fav"><div class="row">${logo?`<img src="${logo}" alt="" loading="lazy">`:''}${star(id)}<span class="n">${name}</span></div><p class="muted">No upcoming game found right now. <a style="color:inherit" href="#/team/${id}">Open team schedule</a></p></div>`}).join('')}</div>`;
+  return html}
+
 
 async function route(refresh){
   clearTimeout(timer);rt++;const [p,qs]=location.hash.slice(1).split('?'),q=new URLSearchParams(qs||''),seg=(p||'/').split('/').filter(Boolean);
@@ -241,4 +273,24 @@ async function route(refresh){
 addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});
 (function(){const h=document.querySelector('header');if(!h)return;const set=()=>document.documentElement.style.setProperty('--header-h',h.getBoundingClientRect().height+'px');set();addEventListener('resize',set);if(window.ResizeObserver)new ResizeObserver(set).observe(h)})();
 route();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v7';
+let swReg=null;
+function showUpdateBanner(){
+  if($('#updBar'))return;
+  const b=document.createElement('button');b.type='button';b.id='updBar';b.className='upd-bar';
+  b.textContent='Update available — tap to refresh';
+  b.addEventListener('click',()=>{b.textContent='Updating…';try{if(swReg&&swReg.waiting)swReg.waiting.postMessage({type:'SKIP_WAITING'})}catch(e){}setTimeout(()=>location.reload(),300)});
+  document.body.appendChild(b);
+}
+function askSwVersion(sw){return new Promise(res=>{if(!sw)return res(null);const ch=new MessageChannel(),t=setTimeout(()=>res(null),2000);ch.port1.onmessage=e=>{clearTimeout(t);res(e.data&&e.data.version)};try{sw.postMessage({type:'VERSION'},[ch.port2])}catch(e){clearTimeout(t);res(null)}})}
+if('serviceWorker'in navigator){
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    swReg=reg;
+    const watch=w=>{if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)showUpdateBanner()})};
+    if(reg.waiting&&navigator.serviceWorker.controller)showUpdateBanner();
+    reg.addEventListener('updatefound',()=>watch(reg.installing));
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{})});
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{askSwVersion(navigator.serviceWorker.controller).then(v=>{if(v&&v!==VERSION)showUpdateBanner()})});
+  askSwVersion(navigator.serviceWorker.controller).then(v=>{if(v&&v!==VERSION)showUpdateBanner()});
+}
