@@ -1,4 +1,4 @@
-const C='nbalive-v7',V='?v=7',A=['./','index.html','style.css'+V,'app.js'+V,'manifest.webmanifest','icons/icon-192.png','icons/icon-512.png'];
+const C='nbalive-v8',V='?v=8',A=['./','index.html','style.css'+V,'app.js'+V,'manifest.webmanifest','icons/icon-192.png','icons/icon-512.png'];
 self.addEventListener('install',e=>{
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(u=>fetch(new Request(u,{cache:'reload'})).then(r=>{if(r.ok)return c.put(u,r)}).catch(()=>{})))));
