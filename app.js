@@ -1,7 +1,9 @@
 const API='https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',API2='https://site.api.espn.com/apis/site/v2/sports/basketball/nba',STD='https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const TZ='America/Chicago',$=s=>document.querySelector(s),app=$('#app');let timer=null,rt=0;
-const VERSION='nbalive-v8';
-const favs=()=>{try{const x=JSON.parse(localStorage.favs||'[]');return Array.isArray(x)?x.map(String):[]}catch(e){return[]}};
+const VERSION='nbalive-v9';
+function eventId(e){return String(e?.id||e?.uid||'')}
+function dedupeEvents(list){const out=[],seen=new Set();for(const e of list||[]){const id=eventId(e);if(id){if(seen.has(id))continue;seen.add(id)}out.push(e)}return out}
+function favs(){try{const x=JSON.parse(localStorage.favs||'[]');if(!Array.isArray(x))return[];const out=[],seen=new Set();for(const raw of x){const id=String(raw).trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id)}if(out.length!==x.length||out.some((v,i)=>String(x[i])!==v)){try{localStorage.favs=JSON.stringify(out)}catch(e){}}return out}catch(e){return[]}}
 const isFav=id=>favs().includes(String(id));
 function togFav(id){id=String(id);let f=favs();f=f.includes(id)?f.filter(x=>x!==id):[...f,id];try{localStorage.favs=JSON.stringify(f)}catch(e){}route()}
 const j=async u=>{try{const r=await fetch(u);if(!r.ok)throw Error(r.status);return await r.json()}catch(e){if(!u.startsWith(API+'/'))throw e;const r=await fetch(u.replace(API,API2));if(!r.ok)throw Error(r.status);return r.json()}};
@@ -97,14 +99,16 @@ function settings(){
 async function games(q){
   const date=q.get('d')||ctDate();app.innerHTML||='';
   const d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);
-  let ev=d.events||[];const f=favs();
+  let ev=dedupeEvents(d.events||[]);const f=favs();
   ev.sort((a,b)=>{const fa=a.competitions[0].competitors.some(x=>isFav(x.team.id)),fb=b.competitions[0].competitors.some(x=>isFav(x.team.id));return fb-fa});
   const live=ev.some(e=>e.status.type.state==='in');
+  const favToday=new Set(ev.filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id))).map(eventId));
+  const gridEv=ev.filter(e=>!favToday.has(eventId(e)));
   const shift=n=>{const x=new Date(date+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
   app.innerHTML=`<div class="bar"><button onclick="location.hash='#/?d=${shift(-1)}'">◀</button>
    <input type="date" value="${date}" onchange="location.hash='#/?d='+this.value"><button onclick="location.hash='#/?d=${shift(1)}'">▶</button>
    <button onclick="location.hash='#/'">Today</button><span class="day">${ymdDay(date)}</span><span class="muted">${live?'<span class="live">LIVE</span> auto-refresh 15s':''} ${ev.length} game(s)</span></div>
-   <div id="fn"></div><div class="grid">${ev.map(gameCard).join('')||'<p class="muted">No games on this date.</p>'}</div>`;
+   <div id="fn"></div><div class="grid">${gridEv.map(gameCard).join('')||(ev.length?'':'<p class="muted">No games on this date.</p>')}</div>`;
   favBlock(ev,date,d).then(h=>{const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{const x=$('#fn');if(x&&!x.innerHTML)x.innerHTML='<h2>★ Favorites</h2><p class="muted">Could not load the Favorites section. Check your connection and try again.</p>'});
   const hits=ev.flatMap(e=>scoreDiffs(e.id,e.competitions[0].competitors,e.status.type.state==='in'));
   runSwishes(hits,'list');
@@ -169,7 +173,7 @@ async function team(id){
   <div class="bar"><div class="seg"><button class="${view==='cards'?'on':''}" onclick="localStorage.rview='cards';route(true)">Cards</button><button class="${view==='table'?'on':''}" onclick="localStorage.rview='table';route(true)">Stats table</button></div>
   <label class="muted">Sort <select onchange="localStorage.rsort=this.value;route(true)">${[['jersey','Jersey #'],['name','Name'],['PTS','Points'],['REB','Rebounds'],['AST','Assists'],['MIN','Minutes']].map(([k,v])=>`<option value="${k}" ${sort===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
   <div id="snote" class="note muted">Loading player stats…</div><div id="roster"></div>
-  <h2>Schedule</h2><div class="tw"><table><tr><th>Date (CT)</th><th>Matchup</th><th>Result / Time</th></tr>${(s.events||[]).map(e=>{const c=e.competitions[0],me=c.competitors.find(x=>x.id==id),fin=c.status.type.completed;return `<tr><td>${ctDay(e.date)}</td><td><a style="color:inherit" href="#/game/${e.id}">${esc(e.shortName)}</a></td><td>${fin?`${me?.winner?'W':'L'} ${c.competitors.map(x=>x.score?.displayValue).join('-')}`:ctTime(e.date)}</td></tr>`}).join('')}</table></div>`;
+  <h2>Schedule</h2><div class="tw"><table><tr><th>Date (CT)</th><th>Matchup</th><th>Result / Time</th></tr>${dedupeEvents(s.events||[]).map(e=>{const c=e.competitions[0],me=c.competitors.find(x=>x.id==id),fin=c.status.type.completed;return `<tr><td>${ctDay(e.date)}</td><td><a style="color:inherit" href="#/game/${e.id}">${esc(e.shortName)}</a></td><td>${fin?`${me?.winner?'W':'L'} ${c.competitors.map(x=>x.score?.displayValue).join('-')}`:ctTime(e.date)}</td></tr>`}).join('')}</table></div>`;
   const ath=r.athletes||[];const draw=st=>{
     const P=a=>st?.[a.id]||{};const num=(a,k)=>{const x=parseFloat(P(a).v?.[k]);return isNaN(x)?-1:x};
     const L=[...ath].sort(sort==='name'?(a,b)=>a.lastName.localeCompare(b.lastName):sort==='jersey'?(a,b)=>(parseInt(a.jersey)||999)-(parseInt(b.jersey)||999):(a,b)=>num(b,sort)-num(a,sort));
@@ -496,7 +500,7 @@ function calDates(sb,after,n=16){const out=[],cal=sb?.leagues?.[0]?.calendar;
 async function teamNames(){if(teamDir)return teamDir;try{const d=await j(STD),m={};for(const c of d.children||[]){for(const e of c.standings?.entries||[])m[String(e.team.id)]=e.team}return teamDir=m}catch(e){return teamDir={}}}
 async function findNextGames(ids,afterYmd,sb){const need=ids.map(String),found={};if(!need.length)return found;
   const dates=calDates(sb,afterYmd,16);
-  for(let i=0;i<dates.length&&need.length;i+=4){const evs=(await Promise.all(dates.slice(i,i+4).map(sbDate))).flat();
+  for(let i=0;i<dates.length&&need.length;i+=4){const evs=dedupeEvents((await Promise.all(dates.slice(i,i+4).map(sbDate))).flat());
     for(const e of evs){const st=e.status?.type?.state||e.competitions?.[0]?.status?.type?.state;if(st==='post')continue;
       for(const t of e.competitions[0].competitors){const id=String(t.team.id),ix=need.indexOf(id);if(ix>=0&&!found[id]){found[id]=e;need.splice(ix,1)}}}}
   return found}
@@ -505,17 +509,22 @@ async function findNextGames(ids,afterYmd,sb){const need=ids.map(String),found={
 async function favBlock(dayEvents,date,sb){
   const f=favs();
   if(!f.length)return `<h2>★ Favorites</h2><p class="muted">No favorite teams yet. Tap the ★ next to a team on the Games or Teams page to pin them here. Their games and scores will show in this section.</p>`;
-  const onDay=(dayEvents||[]).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id)));
+  const onDay=dedupeEvents((dayEvents||[]).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id))));
   const playing=new Set();onDay.forEach(e=>e.competitions[0].competitors.forEach(x=>{if(isFav(x.team.id))playing.add(String(x.team.id))}));
   const idle=f.filter(id=>!playing.has(String(id)));
   let next={};try{next=await findNextGames(idle,date,sb)}catch(e){next={}}
   const names=await teamNames().catch(()=>({}));
   let html=`<h2>★ Favorites</h2><p class="muted">Pinned teams · tap ★ to add or remove</p>`;
   if(onDay.length)html+=`<div class="grid">${onDay.map(gameCard).join('')}</div>`;
-  if(idle.length)html+=`<div class="grid" style="margin-top:12px">${idle.map(id=>{
-    if(next[id])return gameCard(next[id]);
-    const tm=names[String(id)]||{},name=esc(tm.displayName||tm.shortDisplayName||'Favorite team'),logo=tm.logos?.[0]?.href||'';
-    return `<div class="card fav"><div class="row">${logo?`<img src="${logo}" alt="" loading="lazy">`:''}${star(id)}<span class="n">${name}</span></div><p class="muted">No upcoming game found right now. <a style="color:inherit" href="#/team/${id}">Open team schedule</a></p></div>`}).join('')}</div>`;
+  if(idle.length){
+    const shown=new Set(onDay.map(eventId)),cards=[];
+    for(const id of idle){
+      if(next[id]){const eid=eventId(next[id]);if(eid&&shown.has(eid))continue;if(eid)shown.add(eid);cards.push(gameCard(next[id]));continue}
+      const tm=names[String(id)]||{},name=esc(tm.displayName||tm.shortDisplayName||'Favorite team'),logo=tm.logos?.[0]?.href||'';
+      cards.push(`<div class="card fav"><div class="row">${logo?`<img src="${logo}" alt="" loading="lazy">`:''}${star(id)}<span class="n">${name}</span></div><p class="muted">No upcoming game found right now. <a style="color:inherit" href="#/team/${id}">Open team schedule</a></p></div>`);
+    }
+    if(cards.length)html+=`<div class="grid" style="margin-top:12px">${cards.join('')}</div>`;
+  }
   return html}
 
 
@@ -529,7 +538,7 @@ async function route(refresh){
 addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});
 (function(){const h=document.querySelector('header');if(!h)return;const set=()=>document.documentElement.style.setProperty('--header-h',h.getBoundingClientRect().height+'px');set();addEventListener('resize',set);if(window.ResizeObserver)new ResizeObserver(set).observe(h)})();
 route();
-const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v8';
+const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v9';
 let swReg=null;
 function showUpdateBanner(){
   if($('#updBar'))return;
