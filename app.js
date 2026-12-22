@@ -1,6 +1,6 @@
 const API='https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',API2='https://site.api.espn.com/apis/site/v2/sports/basketball/nba',STD='https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const TZ='America/Chicago',$=s=>document.querySelector(s),app=$('#app');let timer=null,rt=0;
-const VERSION='nbalive-v9';
+const VERSION='nbalive-v10';
 function eventId(e){return String(e?.id||e?.uid||'')}
 function dedupeEvents(list){const out=[],seen=new Set();for(const e of list||[]){const id=eventId(e);if(id){if(seen.has(id))continue;seen.add(id)}out.push(e)}return out}
 function favs(){try{const x=JSON.parse(localStorage.favs||'[]');if(!Array.isArray(x))return[];const out=[],seen=new Set();for(const raw of x){const id=String(raw).trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id)}if(out.length!==x.length||out.some((v,i)=>String(x[i])!==v)){try{localStorage.favs=JSON.stringify(out)}catch(e){}}return out}catch(e){return[]}}
@@ -10,6 +10,9 @@ const j=async u=>{try{const r=await fetch(u);if(!r.ok)throw Error(r.status);retu
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ctDate=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(d);
 const ctTime=s=>new Date(s).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})+' CT';
+function ymdShift(ymd,n){const x=new Date(String(ymd)+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)}
+function eventCtYmd(e){const s=e?.date||e?.competitions?.[0]?.date;if(!s)return'';const t=new Date(s);return Number.isNaN(+t)?'':ctDate(t)}
+function gamesOnDay(list,ymd){return dedupeEvents(list).filter(e=>{const d=eventCtYmd(e);return !d||d===ymd})}
 const star=id=>`<button class="star ${isFav(id)?'on':''}" onclick="event.preventDefault();event.stopPropagation();togFav('${id}')" title="Favorite">★</button>`;
 function status(c){const t=c.status.type;if(t.state==='in')return `<span class="live">${esc(t.shortDetail)}</span>`;if(t.state==='pre')return ctDay(c.date)+' · '+ctTime(c.date);return esc(t.shortDetail)}
 function schedule(ms){clearTimeout(timer);timer=setTimeout(()=>{if(!document.hidden)route(true);else schedule(ms)},ms)}
@@ -97,19 +100,19 @@ function settings(){
 }
 
 async function games(q){
-  const date=q.get('d')||ctDate();app.innerHTML||='';
+  const tok=rt,date=q.get('d')||ctDate();app.innerHTML||='';
   const d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);
-  let ev=dedupeEvents(d.events||[]);const f=favs();
+  if(tok!==rt)return;
+  let ev=gamesOnDay(d.events||[],date);
   ev.sort((a,b)=>{const fa=a.competitions[0].competitors.some(x=>isFav(x.team.id)),fb=b.competitions[0].competitors.some(x=>isFav(x.team.id));return fb-fa});
   const live=ev.some(e=>e.status.type.state==='in');
   const favToday=new Set(ev.filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id))).map(eventId));
   const gridEv=ev.filter(e=>!favToday.has(eventId(e)));
-  const shift=n=>{const x=new Date(date+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
-  app.innerHTML=`<div class="bar"><button onclick="location.hash='#/?d=${shift(-1)}'">◀</button>
-   <input type="date" value="${date}" onchange="location.hash='#/?d='+this.value"><button onclick="location.hash='#/?d=${shift(1)}'">▶</button>
+  app.innerHTML=`<div class="bar"><button onclick="location.hash='#/?d=${ymdShift(date,-1)}'">◀</button>
+   <input type="date" value="${date}" onchange="location.hash='#/?d='+this.value"><button onclick="location.hash='#/?d=${ymdShift(date,1)}'">▶</button>
    <button onclick="location.hash='#/'">Today</button><span class="day">${ymdDay(date)}</span><span class="muted">${live?'<span class="live">LIVE</span> auto-refresh 15s':''} ${ev.length} game(s)</span></div>
    <div id="fn"></div><div class="grid">${gridEv.map(gameCard).join('')||(ev.length?'':'<p class="muted">No games on this date.</p>')}</div>`;
-  favBlock(ev,date,d).then(h=>{const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{const x=$('#fn');if(x&&!x.innerHTML)x.innerHTML='<h2>★ Favorites</h2><p class="muted">Could not load the Favorites section. Check your connection and try again.</p>'});
+  favBlock(ev,date).then(h=>{if(tok!==rt)return;const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{if(tok!==rt)return;const x=$('#fn');if(x&&!x.innerHTML)x.innerHTML='<h2>★ Favorites</h2><p class="muted">Could not load the Favorites section. Check your connection and try again.</p>'});
   const hits=ev.flatMap(e=>scoreDiffs(e.id,e.competitions[0].competitors,e.status.type.state==='in'));
   runSwishes(hits,'list');
   if(live||ev.some(e=>e.status.type.state==='pre'&&new Date(e.date)-Date.now()<9e5))schedule(15000);
@@ -492,53 +495,28 @@ function gameCard(e){const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.h
     ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}" data-gid="${e.id}" data-tid="${t.team.id}" style="--tc:${teamColor(t)}"><img src="${t.team.logo||t.team.logos?.[0]?.href||''}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName||t.team.displayName)} <small class="muted">${esc(t.records?.[0]?.summary||(typeof t.record==='string'?t.record:''))}</small></span><span class="s">${c.status.type.state==='pre'?'':(t.score?.displayValue??t.score??'')}</span></div>`).join('')}
     ${c.status.type.state!=='pre'?cs.map(t=>{const l=(t.leaders||[]).find(x=>x.name==='points')?.leaders?.[0];return l?`<div class="leader">${esc(t.team.abbreviation)}: ${esc(l.athlete.shortName)} ${l.displayValue} PTS</div>`:''}).join(''):''}</a>`}
 
-const sbCache={};let teamDir=null;
-async function sbDate(ymd){const k=String(ymd).replace(/-/g,'');if(!sbCache[k])sbCache[k]=j(`${API}/scoreboard?dates=${k}`).then(d=>d.events||[]).catch(()=>[]);return sbCache[k]}
-function calDates(sb,after,n=16){const out=[],cal=sb?.leagues?.[0]?.calendar;
-  if(Array.isArray(cal)&&cal.length){for(const iso of cal){const d=String(iso).slice(0,10);if(d>after){out.push(d);if(out.length>=n)break}}return out}
-  const x=new Date(after+'T12:00:00');for(let i=0;i<n;i++){x.setDate(x.getDate()+1);out.push(`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`)}return out}
-async function teamNames(){if(teamDir)return teamDir;try{const d=await j(STD),m={};for(const c of d.children||[]){for(const e of c.standings?.entries||[])m[String(e.team.id)]=e.team}return teamDir=m}catch(e){return teamDir={}}}
-async function findNextGames(ids,afterYmd,sb){const need=ids.map(String),found={};if(!need.length)return found;
-  const dates=calDates(sb,afterYmd,16);
-  for(let i=0;i<dates.length&&need.length;i+=4){const evs=dedupeEvents((await Promise.all(dates.slice(i,i+4).map(sbDate))).flat());
-    for(const e of evs){const st=e.status?.type?.state||e.competitions?.[0]?.status?.type?.state;if(st==='post')continue;
-      for(const t of e.competitions[0].competitors){const id=String(t.team.id),ix=need.indexOf(id);if(ix>=0&&!found[id]){found[id]=e;need.splice(ix,1)}}}}
-  return found}
-
-/* Favorites section: ESPN's /teams/{id} feed has no CORS header in browsers, so this uses the scoreboard (and standings for names) instead. */
-async function favBlock(dayEvents,date,sb){
+/* Favorites section: only games from the selected Central Time day. */
+async function favBlock(dayEvents,date){
   const f=favs();
   if(!f.length)return `<h2>★ Favorites</h2><p class="muted">No favorite teams yet. Tap the ★ next to a team on the Games or Teams page to pin them here. Their games and scores will show in this section.</p>`;
-  const onDay=dedupeEvents((dayEvents||[]).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id))));
-  const playing=new Set();onDay.forEach(e=>e.competitions[0].competitors.forEach(x=>{if(isFav(x.team.id))playing.add(String(x.team.id))}));
-  const idle=f.filter(id=>!playing.has(String(id)));
-  let next={};try{next=await findNextGames(idle,date,sb)}catch(e){next={}}
-  const names=await teamNames().catch(()=>({}));
+  const onDay=gamesOnDay(dayEvents||[],date).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id)));
   let html=`<h2>★ Favorites</h2><p class="muted">Pinned teams · tap ★ to add or remove</p>`;
   if(onDay.length)html+=`<div class="grid">${onDay.map(gameCard).join('')}</div>`;
-  if(idle.length){
-    const shown=new Set(onDay.map(eventId)),cards=[];
-    for(const id of idle){
-      if(next[id]){const eid=eventId(next[id]);if(eid&&shown.has(eid))continue;if(eid)shown.add(eid);cards.push(gameCard(next[id]));continue}
-      const tm=names[String(id)]||{},name=esc(tm.displayName||tm.shortDisplayName||'Favorite team'),logo=tm.logos?.[0]?.href||'';
-      cards.push(`<div class="card fav"><div class="row">${logo?`<img src="${logo}" alt="" loading="lazy">`:''}${star(id)}<span class="n">${name}</span></div><p class="muted">No upcoming game found right now. <a style="color:inherit" href="#/team/${id}">Open team schedule</a></p></div>`);
-    }
-    if(cards.length)html+=`<div class="grid" style="margin-top:12px">${cards.join('')}</div>`;
-  }
+  else html+=`<p class="muted">None of your favorite teams are scheduled on this date.</p>`;
   return html}
 
 
 async function route(refresh){
-  clearTimeout(timer);rt++;const [p,qs]=location.hash.slice(1).split('?'),q=new URLSearchParams(qs||''),seg=(p||'/').split('/').filter(Boolean);
+  clearTimeout(timer);rt++;const tok=rt,[p,qs]=location.hash.slice(1).split('?'),q=new URLSearchParams(qs||''),seg=(p||'/').split('/').filter(Boolean);
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===(seg[0]==='standings'?'standings':seg[0]==='settings'?'settings':seg[0]?.startsWith('team')||seg[0]==='player'?'teams':'games')));
   if(!refresh){app.innerHTML='<p class="muted">Loading…</p>';scrollTo(0,0)}
   try{if(!seg.length)await games(q);else if(seg[0]==='game')await game(seg[1],q);else if(seg[0]==='standings')await standings();else if(seg[0]==='teams')await teams();else if(seg[0]==='team')await team(seg[1]);else if(seg[0]==='player')await player(seg[1],q);else if(seg[0]==='settings')settings()}
-  catch(e){if(!refresh)app.innerHTML=`<p class="muted">Couldn't load data (${esc(e.message)}). Check your connection.</p><button onclick="route()">Retry</button>`;schedule(20000)}
+  catch(e){if(tok!==rt)return;if(!refresh)app.innerHTML=`<p class="muted">Couldn't load data (${esc(e.message)}). Check your connection.</p><button onclick="route()">Retry</button>`;schedule(20000)}
 }
 addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});
 (function(){const h=document.querySelector('header');if(!h)return;const set=()=>document.documentElement.style.setProperty('--header-h',h.getBoundingClientRect().height+'px');set();addEventListener('resize',set);if(window.ResizeObserver)new ResizeObserver(set).observe(h)})();
 route();
-const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v9';
+const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v10';
 let swReg=null;
 function showUpdateBanner(){
   if($('#updBar'))return;
