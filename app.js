@@ -435,7 +435,7 @@ function boxTable(side,state){
     for(const p of rs){
       const hot=pi>=0&&p.stats?.length&&top.includes(+p.stats[pi]);
       const court=onCourt(p,state);
-      const who=`<a class="${court?'oncourt':''}"${court?'':' style="color:inherit"'} href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a> <small class="muted">${esc([p.pos,p.jersey?'#'+p.jersey:'',p.rookie?'Rookie':''].filter(Boolean).join(' · '))}</small>`;
+      const who=`<a class="${court?'oncourt':''}"${court?'':` style="color:${state==='in'?'var(--fg)':'inherit'}"`} href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a> <small class="muted">${esc([p.pos,p.jersey?'#'+p.jersey:'',p.rookie?'Rookie':''].filter(Boolean).join(' · '))}</small>`;
       const find=esc(findKey(p));
       const cls=[hot?'top':'',court?'oncourt':''].filter(Boolean).join(' ');
       if(p.stats?.length)html+=`<tr class="${cls}" data-find="${find}"><td>${who}</td>${p.stats.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`;

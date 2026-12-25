@@ -17,7 +17,7 @@ h2{margin:18px 0 8px;font-size:18px;border-left:4px solid var(--acc);padding-lef
 .tw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
 table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left;position:sticky;left:0;z-index:1;background:var(--card)}th{color:var(--mut);font-weight:600}
-tr.top td{color:var(--acc);font-weight:700}.hero{display:flex;justify-content:space-around;align-items:center;text-align:center;gap:10px}
+tr.top td{color:var(--acc);font-weight:700}tr.top td:first-child a.oncourt{color:#ff9a3d}.hero{display:flex;justify-content:space-around;align-items:center;text-align:center;gap:10px}
 .hero img{width:64px;height:64px}.hero .sc{font-size:42px;font-weight:900}
 /* Game scoreboard stays under the site header; player lists slide beneath this solid plate. */
 .sbpin{position:-webkit-sticky;position:sticky;top:var(--header-h);z-index:4;background:var(--bg);margin:0 -14px;padding:0 14px 10px;border-bottom:1px solid var(--line);overflow:visible}
