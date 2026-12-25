@@ -1,6 +1,6 @@
 const API='https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',API2='https://site.api.espn.com/apis/site/v2/sports/basketball/nba',STD='https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const TZ='America/Chicago',$=s=>document.querySelector(s),app=$('#app');let timer=null,rt=0;
-const VERSION='nbalive-v10';
+const VERSION='nbalive-v11';
 function eventId(e){return String(e?.id||e?.uid||'')}
 function dedupeEvents(list){const out=[],seen=new Set();for(const e of list||[]){const id=eventId(e);if(id){if(seen.has(id))continue;seen.add(id)}out.push(e)}return out}
 function favs(){try{const x=JSON.parse(localStorage.favs||'[]');if(!Array.isArray(x))return[];const out=[],seen=new Set();for(const raw of x){const id=String(raw).trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id)}if(out.length!==x.length||out.some((v,i)=>String(x[i])!==v)){try{localStorage.favs=JSON.stringify(out)}catch(e){}}return out}catch(e){return[]}}
@@ -262,6 +262,7 @@ function injDetail(i){
   return[why,ret].filter(Boolean).join(' · ');
 }
 function hasLine(a){return !a?.didNotPlay&&Array.isArray(a?.stats)&&a.stats.length>0}
+function onCourt(p,state){return state==='in'&&!!(p?.box&&p.box.active&&!p.box.didNotPlay)}
 function classifyBox(a,state){
   if(hasLine(a))return a.starter?{group:'starters',label:'Starter',cls:'ok'}:{group:'bench',label:'Bench',cls:'ok'};
   if(!isCoach(a.reason)){const r=prettyReason(a.reason);return{group:'dnp',label:r?`DNP — ${r}`:'DNP',cls:'dnp'}}
@@ -387,7 +388,7 @@ function teamLogo(t){return t?.logos?.[0]?.href||t?.logo||''}
 function rosterNote(haveBox,state){
   if(!haveBox)return'Full roster from ESPN, plus the injury report. Lineups are not posted yet, so every player is listed, including bench players and rookies. Injury tags show when ESPN has them.';
   if(state==='post')return'Official ESPN box score, including DNP and players with 0 minutes. Anyone on the roster who is not in that box score is listed as Inactive, with injury status when ESPN has it.';
-  return'Live ESPN box score, including players with 0 minutes and anyone yet to check in. Players left off the box score are marked Inactive once DNP lines are posted; until then they stay listed as on the roster. Out tags come from the injury report.';
+  return'Live ESPN box score, including players with 0 minutes and anyone yet to check in. Orange names are on the court right now. Players left off the box score are marked Inactive once DNP lines are posted; until then they stay listed as on the roster. Out tags come from the injury report.';
 }
 function searchBar(){return`<div class="bar"><input id="pfind" type="search" autocomplete="off" enterkeyhint="search" aria-label="Find a player" placeholder="Find a player or jersey #" value="${esc(pfind)}" oninput="filterPlayers(this.value)"></div>`}
 function teamPlayersCard(side,state){
@@ -404,8 +405,8 @@ function teamPlayersCard(side,state){
       if(p.rookie)bits.push('Rookie');
       const mn=minText(p.stats,labels);if(mn)bits.push(mn);
       if(state==='in'&&p.box&&p.stats&&!p.box.didNotPlay)bits.push(p.box.active?'On court':'On bench');
-      const meta=bits.join(' · '),note=listNote(p),badge=listBadge(p);
-      html+=`<div class="pl" data-find="${esc(findKey(p))}"><span class="jn">${p.jersey?'#'+esc(p.jersey):esc(D)}</span><img class="hs sm" src="${esc(p.headshot||HS)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${HS}'"><div class="who"><a href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a>${meta?`<small class="muted">${esc(meta)}</small>`:''}${note?`<small class="muted dline">${esc(note)}</small>`:''}</div><span class="lb ${esc(p.cls)}" title="${esc(p.label)}">${esc(badge)}</span></div>`;
+      const meta=bits.join(' · '),note=listNote(p),badge=listBadge(p),court=onCourt(p,state);
+      html+=`<div class="pl${court?' oncourt':''}" data-find="${esc(findKey(p))}"><span class="jn">${p.jersey?'#'+esc(p.jersey):esc(D)}</span><img class="hs sm" src="${esc(p.headshot||HS)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${HS}'"><div class="who"><a class="${court?'oncourt':''}" href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a>${meta?`<small class="muted">${esc(meta)}</small>`:''}${note?`<small class="muted dline">${esc(note)}</small>`:''}</div><span class="lb ${esc(p.cls)}" title="${esc(p.label)}">${esc(badge)}</span></div>`;
     }
   }
   return html+'</div>';
@@ -414,15 +415,15 @@ function playersHtml(sides,h,state){
   const haveBox=sides.some(s=>s.haveBox);
   const when=esc(`${ctDay(h.date)} · ${ctTime(h.date)}`);
   const kind=haveBox?(state==='in'?'Live box score':'Final box score'):'Full roster';
-  let html=`<h2>👥 Players for this game <small class="muted">${kind} · ${when}</small></h2>${searchBar()}<div id="plb">`;
+  let html=`<h2>👥 Players for this game <small class="muted">${kind} · ${when}</small></h2>${state==='in'&&haveBox?'<p class="muted oncourt-note">Orange names are on the court right now.</p>':''}${searchBar()}<div id="plb">`;
   html+=sides.length?sides.map(s=>teamPlayersCard(s,state)).join(''):'<p class="muted">Player info not available right now.</p>';
   html+=`<p id="pnomatch" class="muted hide">No players match that search.</p><p class="psrc muted">${esc(rosterNote(haveBox,state))} As of ${esc(ctStamp(new Date()))}.</p></div>`;
   return html;
 }
-function boxTable(side){
+function boxTable(side,state){
   const t=side.team||{},s=side.stat,labels=s?.labels||[],logo=teamLogo(t);
   const head=`<h2>${logo?`<img src="${esc(logo)}" alt="" style="width:22px;height:22px;vertical-align:middle"> `:''}${esc(t.displayName||'')}</h2>`;
-  if(!labels.length)return`<div class="tblock">${head}<p class="muted">Stats are not in yet for this team.</p>${teamPlayersCard(side,'')}</div>`;
+  if(!labels.length)return`<div class="tblock">${head}<p class="muted">Stats are not in yet for this team.</p>${teamPlayersCard(side,state||'')}</div>`;
   const pi=labels.indexOf('PTS');
   const pts=side.rows.filter(r=>r.stats?.length&&pi>=0).map(r=>+r.stats[pi]||0);
   const top=[...pts].sort((a,b)=>b-a).slice(0,3).filter(x=>x>0);
@@ -433,10 +434,12 @@ function boxTable(side){
     html+=`<tr class="sec"><td colspan="${labels.length+1}">${PGROUPS[g]} <span class="muted" data-n="${rs.length}">${rs.length}</span></td></tr>`;
     for(const p of rs){
       const hot=pi>=0&&p.stats?.length&&top.includes(+p.stats[pi]);
-      const who=`<a style="color:inherit" href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a> <small class="muted">${esc([p.pos,p.jersey?'#'+p.jersey:'',p.rookie?'Rookie':''].filter(Boolean).join(' · '))}</small>`;
+      const court=onCourt(p,state);
+      const who=`<a class="${court?'oncourt':''}"${court?'':` style="color:${state==='in'?'var(--fg)':'inherit'}"`} href="#/player/${esc(p.id)}?team=${esc(t.id)}">${esc(p.name)}</a> <small class="muted">${esc([p.pos,p.jersey?'#'+p.jersey:'',p.rookie?'Rookie':''].filter(Boolean).join(' · '))}</small>`;
       const find=esc(findKey(p));
-      if(p.stats?.length)html+=`<tr class="${hot?'top':''}" data-find="${find}"><td>${who}</td>${p.stats.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`;
-      else html+=`<tr data-find="${find}"><td>${who}</td><td colspan="${labels.length}" class="muted" style="text-align:left">${esc(p.label)}${p.note?` · ${esc(p.note)}`:''}</td></tr>`;
+      const cls=[hot?'top':'',court?'oncourt':''].filter(Boolean).join(' ');
+      if(p.stats?.length)html+=`<tr class="${cls}" data-find="${find}"><td>${who}</td>${p.stats.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`;
+      else html+=`<tr class="${cls}" data-find="${find}"><td>${who}</td><td colspan="${labels.length}" class="muted" style="text-align:left">${esc(p.label)}${p.note?` · ${esc(p.note)}`:''}</td></tr>`;
     }
   }
   if(s.totals?.length)html+=`<tr class="tot"><td><b>TOTAL</b></td>${s.totals.map(x=>`<td><b>${esc(x)}</b></td>`).join('')}</tr>`;
@@ -449,7 +452,8 @@ function boxHtml(sides,state){
     html+='<p class="muted">Per-player stats appear at tip-off. Everyone on both rosters is listed below.</p>';
     html+=sides.length?sides.map(s=>teamPlayersCard(s,state)).join(''):'<p class="muted">Player info not available right now.</p>';
   }else{
-    html+=sides.map(boxTable).join('');
+    if(state==='in')html+='<p class="muted oncourt-note">Orange names are on the court right now.</p>';
+    html+=sides.map(s=>boxTable(s,state)).join('');
     html+=`<p class="psrc muted">${esc(rosterNote(true,state))} As of ${esc(ctStamp(new Date()))}.</p>`;
   }
   html+='<p id="pnomatch" class="muted hide">No players match that search.</p></div>';
@@ -516,7 +520,7 @@ async function route(refresh){
 addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});
 (function(){const h=document.querySelector('header');if(!h)return;const set=()=>document.documentElement.style.setProperty('--header-h',h.getBoundingClientRect().height+'px');set();addEventListener('resize',set);if(window.ResizeObserver)new ResizeObserver(set).observe(h)})();
 route();
-const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v10';
+const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v11';
 let swReg=null;
 function showUpdateBanner(){
   if($('#updBar'))return;
