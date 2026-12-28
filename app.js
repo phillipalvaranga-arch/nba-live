@@ -1,12 +1,46 @@
 const API='https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',API2='https://site.api.espn.com/apis/site/v2/sports/basketball/nba',STD='https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const TZ='America/Chicago',$=s=>document.querySelector(s),app=$('#app');let timer=null,rt=0;
-const VERSION='nbalive-v12';
+const VERSION='nbalive-v13';
+const FETCH_MS=7000;
+function lsGet(k,d=''){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function eventId(e){return String(e?.id||e?.uid||'')}
 function dedupeEvents(list){const out=[],seen=new Set();for(const e of list||[]){const id=eventId(e);if(id){if(seen.has(id))continue;seen.add(id)}out.push(e)}return out}
-function favs(){try{const x=JSON.parse(localStorage.favs||'[]');if(!Array.isArray(x))return[];const out=[],seen=new Set();for(const raw of x){const id=String(raw).trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id)}if(out.length!==x.length||out.some((v,i)=>String(x[i])!==v)){try{localStorage.favs=JSON.stringify(out)}catch(e){}}return out}catch(e){return[]}}
+function favs(){try{const x=JSON.parse(lsGet('favs','[]')||'[]');if(!Array.isArray(x))return[];const out=[],seen=new Set();for(const raw of x){const id=String(raw).trim();if(!id||seen.has(id))continue;seen.add(id);out.push(id)}if(out.length!==x.length||out.some((v,i)=>String(x[i])!==v))lsSet('favs',JSON.stringify(out));return out}catch(e){return[]}}
 const isFav=id=>favs().includes(String(id));
-function togFav(id){id=String(id);let f=favs();f=f.includes(id)?f.filter(x=>x!==id):[...f,id];try{localStorage.favs=JSON.stringify(f)}catch(e){}route()}
-const j=async u=>{try{const r=await fetch(u);if(!r.ok)throw Error(r.status);return await r.json()}catch(e){if(!u.startsWith(API+'/'))throw e;const r=await fetch(u.replace(API,API2));if(!r.ok)throw Error(r.status);return r.json()}};
+function togFav(id){id=String(id);let f=favs();f=f.includes(id)?f.filter(x=>x!==id):[...f,id];lsSet('favs',JSON.stringify(f));route()}
+function altEspn(u){
+  if(u.includes('site.web.api.espn.com'))return u.replace('site.web.api.espn.com','site.api.espn.com');
+  if(u.includes('site.api.espn.com'))return u.replace('site.api.espn.com','site.web.api.espn.com');
+  return'';
+}
+function timed(promise,ms){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('timeout')),ms);
+    promise.then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)});
+  });
+}
+async function fetchJson(u,ms=FETCH_MS){
+  const ctrl=typeof AbortController==='function'?new AbortController():null;
+  const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},ms);
+  try{
+    const r=await timed(fetch(u,ctrl?{signal:ctrl.signal,cache:'no-store'}:{cache:'no-store'}),ms);
+    if(!r.ok)throw Error(String(r.status));
+    return await timed(r.json(),ms);
+  }catch(e){
+    if(e&&(e.name==='AbortError'||e.message==='timeout'))throw Error('timeout');
+    throw e;
+  }finally{clearTimeout(timer)}
+}
+const j=async u=>{
+  try{return await fetchJson(u)}
+  catch(e){
+    const alt=altEspn(u);
+    if(!alt)throw e;
+    try{return await fetchJson(alt)}
+    catch(e2){throw Error(e2.message||e.message||'network')}
+  }
+};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ctDate=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(d);
 const ctTime=s=>new Date(s).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})+' CT';
@@ -18,7 +52,7 @@ function status(c){const t=c.status.type;if(t.state==='in')return `<span class="
 function schedule(ms){clearTimeout(timer);timer=setTimeout(()=>{if(!document.hidden)route(true);else schedule(ms)},ms)}
 
 const lastScore={};
-const swishOn=()=>localStorage.nbaSwish!=='off';
+const swishOn=()=>lsGet('nbaSwish','on')!=='off';
 const teamColor=t=>'#'+(t.team.color||'ff6b1a');
 const SWISH_SVG=`<svg class="swish-svg" viewBox="0 0 64 84" width="52" height="68" aria-hidden="true"><rect x="16" y="4" width="32" height="18" rx="1.2" fill="none" stroke="#e6edf3" stroke-width="1.6" opacity=".8"/><rect x="24" y="10" width="16" height="12" fill="none" stroke="#e6edf3" stroke-width="1.1" opacity=".6"/><ellipse class="rim-back" cx="32" cy="28" rx="15" ry="4.2" fill="#1a0a00" stroke="#c2410c" stroke-width="2.6"/><g class="swish-net"><path d="M18.5 29 L21 50 L24.5 30 L26.5 52 L32 29.5 L37.5 52 L39.5 30 L43 50 L45.5 29" fill="none" stroke="#e6edf3" stroke-width="1.1" stroke-linecap="round"/><path d="M19 34 H45 M21 40 H43 M23 46 H41" fill="none" stroke="#e6edf3" stroke-width=".95" opacity=".9"/></g><path class="rim-front" d="M17 28.2 A15 4.2 0 0 0 47 28.2" fill="none" stroke="#ff8a3d" stroke-width="2.8" stroke-linecap="round"/></svg>`;
 function scoreDiffs(gid,competitors,live){
@@ -70,7 +104,7 @@ function runSwishes(hits,mode){
     }
   });
 }
-function setSwish(on){localStorage.nbaSwish=on?'on':'off'}
+function setSwish(on){lsSet('nbaSwish',on?'on':'off')}
 function testSwish(){
   const box=$('#swish-demo');if(!box)return;
   box.querySelectorAll('.swish-layer,.swish-plus').forEach(el=>el.remove());
@@ -101,16 +135,19 @@ function settings(){
 
 async function games(q){
   const tok=rt,date=q.get('d')||ctDate();app.innerHTML||='';
-  const d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);
+  const sbKey='sb:'+date;
+  let d,stale=false;
+  try{d=await j(`${API}/scoreboard?dates=${date.replace(/-/g,'')}`);try{lsSet(sbKey,JSON.stringify(d))}catch(e){}}
+  catch(e){try{d=JSON.parse(lsGet(sbKey,'null'))}catch(_){d=null}if(!d||!Array.isArray(d.events))throw e;stale=true}
   if(tok!==rt)return;
-  let ev=gamesOnDay(d.events||[],date);
+  let ev=gamesOnDay(d.events||[],date).filter(e=>e?.competitions?.[0]?.competitors&&e?.status?.type);
   ev.sort((a,b)=>{const fa=a.competitions[0].competitors.some(x=>isFav(x.team.id)),fb=b.competitions[0].competitors.some(x=>isFav(x.team.id));return fb-fa});
   const live=ev.some(e=>e.status.type.state==='in');
   const favToday=new Set(ev.filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id))).map(eventId));
   const gridEv=ev.filter(e=>!favToday.has(eventId(e)));
   app.innerHTML=`<div class="bar"><button onclick="location.hash='#/?d=${ymdShift(date,-1)}'">◀</button>
    <input type="date" value="${date}" onchange="location.hash='#/?d='+this.value"><button onclick="location.hash='#/?d=${ymdShift(date,1)}'">▶</button>
-   <button onclick="location.hash='#/'">Today</button><span class="day">${ymdDay(date)}</span><span class="muted">${live?'<span class="live">LIVE</span> auto-refresh 15s':''} ${ev.length} game(s)</span></div>
+   <button onclick="location.hash='#/'">Today</button><span class="day">${ymdDay(date)}</span><span class="muted">${live?'<span class="live">LIVE</span> auto-refresh 15s':''} ${ev.length} game(s)${stale?' · showing last saved scores':''}</span></div>
    <div id="fn"></div><div class="grid">${gridEv.map(gameCard).join('')||(ev.length?'':'<p class="muted">No games on this date.</p>')}</div>`;
   favBlock(ev,date).then(h=>{if(tok!==rt)return;const x=$('#fn');if(x)x.innerHTML=h}).catch(()=>{if(tok!==rt)return;const x=$('#fn');if(x&&!x.innerHTML)x.innerHTML='<h2>★ Favorites</h2><p class="muted">Could not load the Favorites section. Check your connection and try again.</p>'});
   const hits=ev.flatMap(e=>scoreDiffs(e.id,e.competitions[0].competitors,e.status.type.state==='in'));
@@ -153,7 +190,7 @@ function goBack(fb){if(navCount>0)history.back();else location.hash=fb}
 const SCOLS=[['GP','GP'],['MIN','MIN'],['PTS','PTS'],['REB','REB'],['AST','AST'],['STL','STL'],['BLK','BLK'],['FG%','FG%'],['3P%','3P%'],['FT%','FT%'],['TO','TOV']];
 // Player season stats (ESPN common v3). 404 = no NBA stats (rookie). Never invent values.
 function pstats(id){if(pst[id])return pst[id];
-  const go=async b=>{const r=await fetch(`${b}/${id}/stats`);if(r.status===404)return{none:true};if(!r.ok)throw Error(r.status);return r.json()};
+  const go=async b=>{const ctrl=typeof AbortController==='function'?new AbortController():null;const timer=setTimeout(()=>{try{ctrl&&ctrl.abort()}catch(e){}},FETCH_MS);try{const r=await timed(fetch(`${b}/${id}/stats`,ctrl?{signal:ctrl.signal}:{}),FETCH_MS);if(r.status===404)return{none:true};if(!r.ok)throw Error(r.status);return timed(r.json(),FETCH_MS)}catch(e){if(e&&(e.name==='AbortError'||e.message==='timeout'))throw Error('timeout');throw e}finally{clearTimeout(timer)}};
   return pst[id]=go(V3).catch(()=>go(V3B)).catch(e=>{delete pst[id];return{err:true}})}
 function seasonRows(js){const avg=(js?.categories||[]).find(c=>c.name==='averages');if(!avg)return null;const by={};
   for(const s of avg.statistics||[]){const y=s.season?.year;if(!y)continue;const tot=/total/i.test(s.teamSlug||'')||/total/i.test(s.displayName||'');(by[y]||=[]).push({...s,tot})}
@@ -170,11 +207,11 @@ async function team(id){
   const tok=rt;const [r,s]=await Promise.all([j(`${API}/teams/${id}/roster`),j(`${API}/teams/${id}/schedule`).catch(()=>({events:[]}))]);
   const raw=s.team||r.team||{};const tm={...raw,logos:raw.logos||(raw.logo?[{href:raw.logo}]:[]),record:raw.record||{items:[{summary:raw.recordSummary||''}]}};
   rosters[id]=r;const cur=r.season?.year||0,curLbl=r.season?.displayName||'this season';const nx=(s.events||[]).find(e=>{const st=e.competitions?.[0]?.status?.type?.state;return st==='in'||st==='pre'});
-  const view=localStorage.rview||'cards',sort=localStorage.rsort||'jersey';
+  const view=lsGet('rview','cards')||'cards',sort=lsGet('rsort','jersey')||'jersey';
   app.innerHTML=`<div class="bar"><button onclick="history.back()">← Back</button></div><div class="card"><div class="row"><img src="${tm.logos?.[0]?.href}" style="width:64px;height:64px">${star(id)}<span class="n" style="font-size:22px">${esc(tm.displayName)}</span><span>${esc(tm.record?.items?.[0]?.summary||'')} <span class="muted">${esc(tm.standingSummary||'')}</span></span></div>${nx?`<div class="muted">Next: ${esc(nx.shortName)} · ${ctDay(nx.date)} · ${ctTime(nx.date)} · <a href="#/game/${nx.id}?t=players">👥 Who's playing</a></div>`:''}</div>
   <h2>Roster <small class="muted">${(r.athletes||[]).length} players</small></h2>
-  <div class="bar"><div class="seg"><button class="${view==='cards'?'on':''}" onclick="localStorage.rview='cards';route(true)">Cards</button><button class="${view==='table'?'on':''}" onclick="localStorage.rview='table';route(true)">Stats table</button></div>
-  <label class="muted">Sort <select onchange="localStorage.rsort=this.value;route(true)">${[['jersey','Jersey #'],['name','Name'],['PTS','Points'],['REB','Rebounds'],['AST','Assists'],['MIN','Minutes']].map(([k,v])=>`<option value="${k}" ${sort===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
+  <div class="bar"><div class="seg"><button class="${view==='cards'?'on':''}" onclick="lsSet('rview','cards');route(true)">Cards</button><button class="${view==='table'?'on':''}" onclick="lsSet('rview','table');route(true)">Stats table</button></div>
+  <label class="muted">Sort <select onchange="lsSet('rsort',this.value);route(true)">${[['jersey','Jersey #'],['name','Name'],['PTS','Points'],['REB','Rebounds'],['AST','Assists'],['MIN','Minutes']].map(([k,v])=>`<option value="${k}" ${sort===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
   <div id="snote" class="note muted">Loading player stats…</div><div id="roster"></div>
   <h2>Schedule</h2><div class="tw"><table><tr><th>Date (CT)</th><th>Matchup</th><th>Result / Time</th></tr>${dedupeEvents(s.events||[]).map(e=>{const c=e.competitions[0],me=c.competitors.find(x=>x.id==id),fin=c.status.type.completed;return `<tr><td>${ctDay(e.date)}</td><td><a style="color:inherit" href="#/game/${e.id}">${esc(e.shortName)}</a></td><td>${fin?`${me?.winner?'W':'L'} ${c.competitors.map(x=>x.score?.displayValue).join('-')}`:ctTime(e.date)}</td></tr>`}).join('')}</table></div>`;
   const ath=r.athletes||[];const draw=st=>{
@@ -494,7 +531,7 @@ function filterPlayers(q){
   const nom=document.getElementById('pnomatch');
   if(nom)nom.classList.toggle('hide',!n||rows.some(el=>!el.classList.contains('hide')));
 }
-function gameCard(e){const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.homeAway==='away'?-1:1),fin=c.status.type.completed,fav=cs.some(x=>isFav(x.team.id));
+function gameCard(e){const c=e?.competitions?.[0];if(!c||!c.competitors||!c.status?.type)return'';const cs=[...c.competitors].sort((a,b)=>a.homeAway==='away'?-1:1),fin=c.status.type.completed,fav=cs.some(x=>isFav(x.team.id));
   return `<a class="card ${fav?'fav':''}" href="#/game/${e.id}${c.status.type.state==='pre'?'?t=players':''}"><div class="st"><span>${status(c)}</span><span>${esc(c.broadcasts?.[0]?.names?.join(', ')||'')}</span></div>
     ${cs.map(t=>`<div class="row ${fin&&!t.winner?'lose':''}" data-gid="${e.id}" data-tid="${t.team.id}" style="--tc:${teamColor(t)}"><img src="${t.team.logo||t.team.logos?.[0]?.href||''}" alt="" loading="lazy">${star(t.team.id)}<span class="n">${esc(t.team.shortDisplayName||t.team.displayName)} <small class="muted">${esc(t.records?.[0]?.summary||(typeof t.record==='string'?t.record:''))}</small></span><span class="s">${c.status.type.state==='pre'?'':(t.score?.displayValue??t.score??'')}</span></div>`).join('')}
     ${c.status.type.state!=='pre'?cs.map(t=>{const l=(t.leaders||[]).find(x=>x.name==='points')?.leaders?.[0];return l?`<div class="leader">${esc(t.team.abbreviation)}: ${esc(l.athlete.shortName)} ${l.displayValue} PTS</div>`:''}).join(''):''}</a>`}
@@ -503,7 +540,7 @@ function gameCard(e){const c=e.competitions[0],cs=[...c.competitors].sort(a=>a.h
 async function favBlock(dayEvents,date){
   const f=favs();
   if(!f.length)return `<h2>★ Favorites</h2><p class="muted">No favorite teams yet. Tap the ★ next to a team on the Games or Teams page to pin them here. Their games and scores will show in this section.</p>`;
-  const onDay=gamesOnDay(dayEvents||[],date).filter(e=>e.competitions[0].competitors.some(x=>isFav(x.team.id)));
+  const onDay=gamesOnDay(dayEvents||[],date).filter(e=>e?.competitions?.[0]?.competitors?.some(x=>isFav(x.team.id)));
   let html=`<h2>★ Favorites</h2><p class="muted">Pinned teams · tap ★ to add or remove</p>`;
   if(onDay.length)html+=`<div class="grid">${onDay.map(gameCard).join('')}</div>`;
   else html+=`<p class="muted">None of your favorite teams are scheduled on this date.</p>`;
@@ -515,12 +552,17 @@ async function route(refresh){
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===(seg[0]==='standings'?'standings':seg[0]==='settings'?'settings':seg[0]?.startsWith('team')||seg[0]==='player'?'teams':'games')));
   if(!refresh){app.innerHTML='<p class="muted">Loading…</p>';scrollTo(0,0)}
   try{if(!seg.length)await games(q);else if(seg[0]==='game')await game(seg[1],q);else if(seg[0]==='standings')await standings();else if(seg[0]==='teams')await teams();else if(seg[0]==='team')await team(seg[1]);else if(seg[0]==='player')await player(seg[1],q);else if(seg[0]==='settings')settings()}
-  catch(e){if(tok!==rt)return;if(!refresh)app.innerHTML=`<p class="muted">Couldn't load data (${esc(e.message)}). Check your connection.</p><button onclick="route()">Retry</button>`;schedule(20000)}
+  catch(e){if(tok!==rt)return;const stillLoading=!app||/Loading/.test(app.textContent||'')||!app.querySelector('.bar,.card,h2,button');if(!refresh||stillLoading)app.innerHTML=`<p class="muted">Couldn't load data (${esc(e.message||'network')}). Check your connection.</p><button onclick="route()">Retry</button>`;schedule(20000)}
 }
-addEventListener('hashchange',()=>{navCount++;route()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)route(true)});
+addEventListener('hashchange',()=>{navCount++;route()});
+let visTimer=null;
+function refreshIfVisible(){if(document.hidden)return;clearTimeout(visTimer);visTimer=setTimeout(()=>{if(!document.hidden)route(true)},300)}
+document.addEventListener('visibilitychange',refreshIfVisible);
+addEventListener('pageshow',e=>{if(e.persisted)refreshIfVisible()});
 (function(){const h=document.querySelector('header');if(!h)return;const set=()=>document.documentElement.style.setProperty('--header-h',h.getBoundingClientRect().height+'px');set();addEventListener('resize',set);if(window.ResizeObserver)new ResizeObserver(set).observe(h)})();
-route();
-const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v12';
+try{route()}catch(e){if(app)app.innerHTML=`<p class="muted">Couldn't start the app (${esc(e.message||'error')}).</p><button onclick="location.reload()">Retry</button>`}
+setTimeout(()=>{if(app&&(app.textContent||'').trim()==='Loading…'){app.innerHTML='<p class="muted">The app is taking too long to load. Check your connection.</p><button onclick="route()">Retry</button>'}},20000);
+const verEl=document.getElementById('appver');if(verEl)verEl.textContent='App version v13';
 let swReg=null;
 function showUpdateBanner(){
   if($('#updBar'))return;
